@@ -149,16 +149,21 @@ def test_common_commands_and_modes(hardware):
     assert hardware.get_standard_event_register() == 0
 
 
-def test_rejected_setting_raises_and_consumes_instrument_error(hardware):
-    # The guide's brightness range is 1-100. An out-of-range display setting
-    # provokes a device error through the public API without affecting outputs.
+def test_out_of_range_setting_is_clamped_or_raises_consumed_error(hardware):
+    # The guide gives a 1-100 brightness range but not out-of-range handling. A
+    # DP832 (firmware 00.01.16) clamps without an error; a model that rejects the
+    # value must raise and leave the queue consumed. Outputs are unaffected.
     original = hardware.brightness
     try:
-        with pytest.raises(InstrumentError) as raised:
+        try:
             hardware.brightness = 101
-        responses = str(raised.value).split("\n")
-        assert all(int(response.partition(",")[0]) != 0 for response in responses)
-        # The automatic check consumed every queued entry.
+        except InstrumentError as raised:
+            responses = str(raised).split("\n")
+            assert all(int(response.partition(",")[0]) != 0 for response in responses)
+            assert hardware.brightness == original
+        else:
+            assert hardware.brightness == 100
+        # Either way, no error remains queued.
         assert hardware.get_errors() == []
     finally:
         hardware.brightness = original

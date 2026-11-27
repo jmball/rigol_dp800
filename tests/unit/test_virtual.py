@@ -652,10 +652,10 @@ def test_language_codes_read_back_as_guide_names(supply):
 
 @pytest.mark.parametrize("name", ["brightness", "rgb_brightness", "contrast"])
 def test_display_levels_follow_guide_range(supply, name):
-    original = getattr(supply, name)
     assert supply.get_limit(name, "MIN") == 1.0
     assert supply.get_limit(name, "MAX") == 100.0
-    for value in (0, 101):
-        with pytest.raises(InstrumentError, match="out of range"):
-            setattr(supply, name, value)
-    assert getattr(supply, name) == original
+    # Out-of-range levels clamp to the range without queuing an error.
+    for value, expected in ((0, 1), (101, 100), (42, 42)):
+        setattr(supply, name, value)
+        assert getattr(supply, name) == expected
+    assert supply.get_errors() == []

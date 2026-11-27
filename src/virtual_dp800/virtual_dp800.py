@@ -496,7 +496,14 @@ class _VirtualResource(MessageBasedResource):
         result = float(value)
         if not math.isfinite(result):
             self._fail("Invalid numeric value")
-        if header in (":VOLT", ":CURR", ":VOLT:TRIG", ":CURR:TRIG", *_DISPLAY_LEVELS):
+        if header in _DISPLAY_LEVELS:
+            # A DP832 (firmware 00.01.16) clamps display levels without an error.
+            low, high = (
+                self._bound(header, number, False),
+                self._bound(header, number, True),
+            )
+            result = min(max(result, low), high)
+        if header in (":VOLT", ":CURR", ":VOLT:TRIG", ":CURR:TRIG"):
             low, high = (
                 self._bound(header, number, False),
                 self._bound(header, number, True),

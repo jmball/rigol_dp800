@@ -133,6 +133,9 @@ on a DP832 with firmware `00.01.16`; an explicitly requested reset restored
 communication. This is an observed limitation, not a documented requirement to
 reset after all command errors. Public channel validation prevents this known
 trigger from being sent through channel operations.
+On the same DP832 without the trigger option, `:TRIGger` queries such as
+`trigger_source` fail with a VISA I/O error rather than an instrument error;
+trigger hardware cases therefore require the option.
 
 `get_errors()` returns the raw error responses as a list, or an empty list when
 there are none. The virtual driver exposes its own consuming in-memory error queue.

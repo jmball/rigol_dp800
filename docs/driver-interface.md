@@ -150,7 +150,9 @@ These guide variants share one public implementation:
 
 The guide documents `:SYST:BRIGhtness` and `:SYST:RGBBrightness` separately and
 does not state that they are equivalent, so `brightness` and `rgb_brightness`
-are separate properties. Their relationship on hardware has not been verified.
+are separate properties. On a DP832 (firmware 00.01.16) they are independent
+settings, and out-of-range display levels clamp to 1-100 without an instrument
+error; the virtual driver follows this observed behavior.
 
 `language` follows the guide's asymmetric format: assign a setting code (`EN`,
 `CH`, `JAP`, `KOR`, `GER`, `POR`, `POL`, `CHT` or `RUS`); reading returns the
