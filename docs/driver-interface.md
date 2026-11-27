@@ -154,6 +154,15 @@ are separate properties. On a DP832 (firmware 00.01.16) they are independent
 settings, and out-of-range display levels clamp to 1-100 without an instrument
 error; the virtual driver follows this observed behavior.
 
+The guide lists "data overrange" under the standard event register's execution
+error bit, but the same DP832 neither queued an error nor set that bit for
+out-of-range settings: voltage and current setpoints above the channel rating
+were ignored (the previous value remained) and OVP values were clamped to the
+maximum. Unknown commands are still reported (for example -113). Read back a
+setting, or compare it with `get_limit()`, when the request may be out of range.
+The virtual driver still rejects out-of-range voltage and current setpoints
+with an instrument error.
+
 `language` follows the guide's asymmetric format: assign a setting code (`EN`,
 `CH`, `JAP`, `KOR`, `GER`, `POR`, `POL`, `CHT` or `RUS`); reading returns the
 query's language name, such as `English` or `Chinese(T)`. `LANGUAGE_NAMES` maps

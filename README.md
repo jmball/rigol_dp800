@@ -245,9 +245,10 @@ Protection circuit-clear cases turn the output on, so they additionally require
 existing scratch `--hardware-directory`; preset edit/commit/apply and preset
 default tests require `--hardware-preset 1` (through 4). Scratch files may be
 overwritten/deleted and the scratch preset is restored and committed again.
-The original 30 `--hardware-guide` round trips have run on a DP832; the newer
-extended, flag-gated and option-gated cases have not yet been run on a real
-supply. See the interface reference for the virtual model's limits.
+On a DP832 (firmware 00.01.16, LAN option only) the suite passes with every
+flag except `--hardware-directory` and `--hardware-license`; monitor, trigger
+and analyzer option cases, external-storage cases and other models' restricted
+cases have not been run on a real supply. See the interface reference for the virtual model's limits.
 
 The hardware suite checks that unavailable channels are rejected locally and
 communication continues afterward. It does not deliberately send invalid-channel

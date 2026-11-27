@@ -97,9 +97,10 @@ def test_install_options(hardware, bench_config):
     assert hardware.option_installation_status
 
 
+@pytest.mark.requires_option("DP8-TRIGGER")
 def test_bus_trigger(hardware, bench_config):
     if not bench_config.trigger:
-        pytest.skip("requires --hardware-trigger and installed trigger option")
+        pytest.skip("bus triggering requires --hardware-trigger")
     if not bench_config.allow_output:
         pytest.skip(
             "trigger setpoint verification also requires --hardware-allow-output"
