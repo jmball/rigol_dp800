@@ -342,19 +342,10 @@ def test_settings_at_reported_bounds_are_sent(connected):
         assert resource.commands[-1] == f":SOUR3:VOLT {value}"
 
 
-def test_preset_protection_bounds_ignore_the_state_field(connected):
-    driver, resource = connected
-    resource.responses[":PRES:USER4:SET:OCP? MIN"] = "OFF,0.001"
-    resource.responses[":PRES:USER4:SET:OCP? MAX"] = "OFF,3.300"
-    driver.set_preset_ocp(4, True, 3.3)
-    assert resource.commands[-1] == ":PRES:USER4:SET:OCP ON,3.3"
-
-
 @pytest.mark.parametrize(
     "operation,command",
     [
         (lambda d: d.set_voltage("MAX", 1), ":SOUR1:VOLT MAX"),
-        (lambda d: d.set_current("UP"), ":CURR UP"),
         (lambda d: d.set_preset_ovp(4, False), ":PRES:USER4:SET:OVP OFF"),
         (lambda d: d.set_apply(2), ":APPL CH2"),
     ],
@@ -366,3 +357,45 @@ def test_symbolic_and_omitted_values_are_left_to_the_instrument(
     resource.commands.clear()
     operation(driver)
     assert [item for item in resource.commands if item != "*IDN?"] == [command]
+
+
+@pytest.mark.parametrize(
+    "direction,present,accepted",
+    [
+        ("UP", "5.1", True),
+        ("UP", "5.2", False),
+        ("DOWN", "0.2", True),
+        ("DOWN", "0.1", False),
+    ],
+)
+def test_steps_are_checked_from_the_present_setpoint(
+    connected, direction, present, accepted
+):
+    driver, resource = connected
+    resource.responses.update(
+        {
+            ":SOUR3:VOLT?": present,
+            ":SOUR3:VOLT:STEP?": "0.20V",
+            ":SOUR3:VOLT? MIN": "0.00",
+            ":SOUR3:VOLT? MAX": "5.30",
+        }
+    )
+    if accepted:  # 5.1 + 0.2 must not fail on float rounding.
+        driver.set_voltage(direction, 3)
+        assert resource.commands[-1] == f":SOUR3:VOLT {direction}"
+    else:
+        with pytest.raises(ValueError, match=f"Voltage {direction} from {present}"):
+            driver.set_voltage(direction, 3)
+        assert resource.commands[-1] == ":SOUR3:VOLT? MAX"
+
+
+@pytest.mark.parametrize(
+    "name,header", [("brightness", ":SYST:BRIG"), ("contrast", ":SYST:CONT")]
+)
+def test_display_levels_are_checked_against_reported_bounds(connected, name, header):
+    driver, resource = connected
+    resource.responses.update({header + "? MIN": "1", header + "? MAX": "100"})
+    with pytest.raises(ValueError, match="settable range 1 to 100"):
+        setattr(driver, name, 101)
+    setattr(driver, name, 100)
+    assert resource.commands[-1] == header + " 100"

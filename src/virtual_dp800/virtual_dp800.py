@@ -114,6 +114,16 @@ _DEFAULTS: dict[str, str] = {
 }
 # Brightness, RGB brightness and contrast are integers from 1 to 100 percent.
 _DISPLAY_LEVELS = (":SYST:BRIG", ":SYST:RGBB", ":SYST:CONT")
+# Settings whose out-of-range values the instrument ignores or clamps.
+_RANGE_HANDLED = (
+    ":VOLT",
+    ":CURR",
+    ":VOLT:TRIG",
+    ":CURR:TRIG",
+    ":OUTP:OCP:VAL",
+    ":OUTP:OVP:VAL",
+    *_DISPLAY_LEVELS,
+)
 
 # Single-channel (name, (volts, amps)) selectors for range 1 (LOW) and 2 (HIGH).
 _RANGE_SELECTORS = {
@@ -490,36 +500,45 @@ class _VirtualResource(MessageBasedResource):
             return 3600.0
         return 99999.0
 
-    def _numeric(self, value: str, header: str, number: int) -> str:
-        """Resolve symbolic setpoints and reject invalid numeric settings."""
+    def _numeric(
+        self,
+        value: str,
+        header: str,
+        number: int,
+        previous: str | None = None,
+        clamp: bool = False,
+    ) -> str:
+        """Resolve symbolic setpoints and apply the instrument's range handling.
+
+        Following a DP832 (firmware 00.01.16), out-of-range values queue no
+        error: setpoints, UP/DOWN steps that cross a bound and channel
+        protection thresholds keep the previous value, while preset values
+        (clamp=True) and display levels are clamped to the bounds.
+        """
         state = self._channel(number)
         value = value.upper()
         if value in ("MIN", "MAX"):
             return str(self._bound(header, number, value == "MAX"))
-        if value in ("UP", "DOWN"):
-            return str(
-                float(state[header])
-                + (1 if value == "UP" else -1) * float(state[header + ":STEP"])
-            )
         if value == "DEF":
             return "0.001"
-        result = float(value)
+        if value in ("UP", "DOWN"):
+            result = float(state[header]) + (1 if value == "UP" else -1) * float(
+                state[header + ":STEP"]
+            )
+            previous = state[header]
+        else:
+            result = float(value)
         if not math.isfinite(result):
             self._fail("Invalid numeric value")
-        if header in _DISPLAY_LEVELS:
-            # A DP832 (firmware 00.01.16) clamps display levels without an error.
+        if header in _RANGE_HANDLED:
             low, high = (
                 self._bound(header, number, False),
                 self._bound(header, number, True),
             )
-            result = min(max(result, low), high)
-        if header in (":VOLT", ":CURR", ":VOLT:TRIG", ":CURR:TRIG"):
-            low, high = (
-                self._bound(header, number, False),
-                self._bound(header, number, True),
-            )
-            if not low <= result <= high:
-                self._fail("Setpoint out of range")
+            if clamp or header in _DISPLAY_LEVELS:
+                result = min(max(result, low), high)
+            elif not low <= round(result, 9) <= high and previous is not None:
+                return previous
         return str(result)
 
     def write(
@@ -660,7 +679,7 @@ class _VirtualResource(MessageBasedResource):
                     return f"{state[':VOLT']},{state[':CURR']}"
                 return f"CH{number}:{self._rating(number)},{state[':VOLT']},{state[':CURR']}"
             for header, value in zip((":VOLT", ":CURR"), args):
-                state[header] = self._numeric(value, header, number)
+                state[header] = self._numeric(value, header, number, state[header])
             self.selected = number
             return ""
         if head.startswith(":MEAS"):
@@ -826,7 +845,7 @@ class _VirtualResource(MessageBasedResource):
                 ":OUTP:OCP:VAL",
                 ":OUTP:OVP:VAL",
             ):
-                values[head] = self._numeric(args[0], head, number)
+                values[head] = self._numeric(args[0], head, number, values[head])
             else:
                 # Validate before storing so a rejected setting is not applied.
                 value = ",".join(args)
@@ -949,20 +968,17 @@ class _VirtualResource(MessageBasedResource):
         if not query:
             if setting in ("OCP", "OVP") and len(args) == 1:
                 args.append(preset[setting].split(",")[1])
+            # Preset values are clamped rather than ignored.
             if setting in ("CURR", "VOLT"):
-                args[0] = self._numeric(args[0], ":" + setting, number)
-            if setting in ("OCP", "OVP") and args[-1] in ("MIN", "MAX"):
-                args[-1] = str(
-                    self._bound(":OUTP:" + setting + ":VAL", number, args[-1] == "MAX")
+                args[0] = self._numeric(args[0], ":" + setting, number, clamp=True)
+            if setting in ("OCP", "OVP"):
+                args[-1] = self._numeric(
+                    args[-1], ":OUTP:" + setting + ":VAL", number, clamp=True
                 )
             preset[setting] = ",".join(args)
         if query and args and args[0] in ("MIN", "MAX"):
-            bound = str(self._bound(":" + setting, number, args[0] == "MAX"))
-            return (
-                preset[setting].split(",")[0] + "," + bound
-                if setting in ("OCP", "OVP")
-                else bound
-            )
+            # Bound replies carry the number alone, including for OCP/OVP.
+            return str(self._bound(":" + setting, number, args[0] == "MAX"))
         return preset[setting]
 
     def _memory(self, head: str, args: list[str], query: bool) -> str:

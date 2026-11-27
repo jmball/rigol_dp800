@@ -84,10 +84,12 @@ All three properties require a connection and perform fresh I/O; unsupported
 models raise `ValueError` instead of returning guessed capabilities. Limit
 queries use the same availability validation as other channel operations.
 
-The supply silently ignores or clamps out-of-range setpoints, so numeric voltage,
-current, protection, triggered and preset values are checked against the bounds
-the instrument reports before they are sent; values outside them raise
-`ValueError`. Each checked setting costs two extra queries.
+The supply silently ignores or clamps out-of-range values, and drops the sign of
+a negative voltage on a positive channel, so numeric voltage, current, protection,
+triggered, preset and display-level values, and voltage/current UP/DOWN steps,
+are checked against the bounds the instrument reports before they are sent;
+values outside them raise `ValueError`. Each checked setting costs two extra
+queries, four for UP/DOWN.
 
 Both drivers implement the complete command families described in the programming
 guide: analyzer, delay/timer, display, storage, monitor, presets, recording, status,

@@ -153,10 +153,11 @@ selection and share validation with the other explicitly addressed channel APIs.
 Channel views also delegate output mode, remote sensing, OCP/OVP enable states,
 thresholds, alarms, and alarm-label clearing. Preserve model/channel restrictions
 documented by the parent driver, while leaving enforcement to the instrument.
-Numeric source, APPLy, triggered, OVP/OCP and preset setpoints are checked by
-_check_in_range against fresh instrument MIN/MAX bound queries before writing,
-because the DP832 accepts out-of-range values silently. Do not replace this with
-cached or tabulated limits; symbolic values are left to the instrument.
+Numeric source, APPLy, triggered, OVP/OCP, preset and display-level values, and
+voltage/current UP/DOWN steps, are checked by _check_in_range against fresh
+instrument MIN/MAX bound queries before writing, because the DP832 accepts
+out-of-range values silently. Do not replace this with cached or tabulated
+limits; MIN, MAX and DEF are left to the instrument.
 
 ## Hardware behavior
 

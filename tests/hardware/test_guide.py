@@ -388,6 +388,16 @@ def test_external_disks_and_directories(hardware, pytestconfig):
         hardware.directory = original
 
 
+@pytest.mark.parametrize("protection", ["ocp", "ovp"])
+def test_user_preset_protection_limits(hardware, protection):
+    # Read-only; bounds follow the selected channel.
+    preset = 1
+    minimum, maximum = getattr(hardware, f"get_preset_{protection}_limits")(preset)
+    assert 0 < minimum < maximum
+    _, threshold = getattr(hardware, f"get_preset_{protection}")(preset)
+    assert isinstance(threshold, float)
+
+
 def test_user_preset(hardware, pytestconfig):
     preset = pytestconfig.getoption("--hardware-preset")
     if preset is None:

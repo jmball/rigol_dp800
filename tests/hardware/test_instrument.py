@@ -9,8 +9,6 @@ import math
 
 import pytest
 
-from dp800 import InstrumentError
-
 pytestmark = pytest.mark.hardware
 
 
@@ -149,24 +147,16 @@ def test_common_commands_and_modes(hardware):
     assert hardware.get_standard_event_register() == 0
 
 
-def test_out_of_range_setting_is_clamped_or_raises_consumed_error(hardware):
-    # The guide gives a 1-100 brightness range but not out-of-range handling. A
-    # DP832 (firmware 00.01.16) clamps without an error; a model that rejects the
-    # value must raise and leave the queue consumed. Outputs are unaffected.
-    original = hardware.brightness
-    try:
-        try:
-            hardware.brightness = 101
-        except InstrumentError as raised:
-            responses = str(raised).split("\n")
-            assert all(int(response.partition(",")[0]) != 0 for response in responses)
-            assert hardware.brightness == original
-        else:
-            assert hardware.brightness == 100
-        # Either way, no error remains queued.
-        assert hardware.get_errors() == []
-    finally:
-        hardware.brightness = original
+@pytest.mark.parametrize("name", ["brightness", "rgb_brightness", "contrast"])
+def test_out_of_range_display_level_is_rejected_locally(hardware, name):
+    # The instrument would clamp these silently; the driver checks the bounds the
+    # instrument reports and sends nothing.
+    original = getattr(hardware, name)
+    maximum = hardware.get_limit(name, "MAX")
+    with pytest.raises(ValueError, match="settable range"):
+        setattr(hardware, name, maximum + 1)
+    assert getattr(hardware, name) == original
+    assert hardware.get_errors() == []
 
 
 def test_invalid_channel_is_rejected_without_disrupting_communication(

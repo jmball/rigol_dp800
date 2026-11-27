@@ -96,8 +96,12 @@ return booleans. File listings are lists of strings.
 
 ## Bounds, files and protection
 
-`get_ocp_value()`, `get_ovp_value()`, `get_source_trigger()` and the numeric preset
-getters accept `limit="MIN"` or `limit="MAX"`. Step getters accept `default=True`.
+`get_ocp_value()`, `get_ovp_value()`, `get_source_trigger()`,
+`get_preset_voltage()` and `get_preset_current()` accept `limit="MIN"` or
+`limit="MAX"`. Preset protection thresholds have `get_preset_ocp_limits()` and
+`get_preset_ovp_limits()`, returning `(minimum, maximum)`: the instrument answers
+those bound queries with the threshold alone, without the state that
+`get_preset_ocp()`/`get_preset_ovp()` return. Step getters accept `default=True`.
 Scalar properties with bound-query support use `get_limit(property_name, limit)`:
 
 - `analyzer_start_time`, `analyzer_end_time`, `delay_stop_condition`;
@@ -151,25 +155,35 @@ These guide variants share one public implementation:
 The guide documents `:SYST:BRIGhtness` and `:SYST:RGBBrightness` separately and
 does not state that they are equivalent, so `brightness` and `rgb_brightness`
 are separate properties. On a DP832 (firmware 00.01.16) they are independent
-settings, and out-of-range display levels clamp to 1-100 without an instrument
-error; the virtual driver follows this observed behavior.
+settings.
 
 The guide lists "data overrange" under the standard event register's execution
-error bit, but the same DP832 neither queued an error nor set that bit for
-out-of-range settings: voltage and current setpoints above the channel rating
-were ignored (the previous value remained) and OVP values were clamped to the
-maximum. Unknown commands are still reported (for example -113). No later DP832
-firmware is known to change this.
+error bit, but a DP832 (firmware 00.01.16) neither queues an error nor sets that
+bit for out-of-range values. Observed handling, with unknown commands still
+reported (for example -113):
+
+| Setting | Out-of-range value |
+| --- | --- |
+| Source voltage/current, channel OVP/OCP | Ignored; the previous value remains |
+| UP/DOWN step crossing a bound | Ignored |
+| Preset voltage/current/OVP/OCP | Clamped to the bound |
+| Brightness, RGB brightness, contrast | Clamped to 1–100 |
+| Negative voltage on a positive channel or preset | Sign dropped: `-2` sets 2 V |
+
+Without the trigger option, triggered voltage/current writes have no effect even
+within range, although their queries answer. No later DP832 firmware is known to
+change any of this.
 
 The drivers therefore check numeric voltage, current, OVP/OCP, triggered-level,
-APPLy and preset voltage/current/OVP/OCP values against the MIN/MAX bounds the
-instrument reports for the addressed setting, and raise `ValueError` without
-sending the setting when it is outside them. Bounds are queried for every call
-(two extra queries) rather than tabulated or cached, because they depend on the
-model, channel, output range, installed options and, for presets, the selected
-channel. Symbolic values (`MIN`, `MAX`, `UP`, `DOWN`, `DEF`) are left to the
-instrument, so stepping beyond a limit with `UP`/`DOWN` is not detected. Display
-levels are not checked; out-of-range levels clamp to 1–100.
+APPLy, preset voltage/current/OVP/OCP and display-level values against the
+MIN/MAX bounds the instrument reports for the addressed setting, and raise
+`ValueError` without sending the setting when it is outside them. `UP`/`DOWN`
+voltage and current steps are checked from the present setpoint and step size.
+Bounds are queried for every call (two extra queries, four for steps) rather than
+tabulated or cached, because they depend on the model, channel, output range,
+installed options and, for presets, the selected channel. `MIN`, `MAX` and `DEF`
+are resolved by the instrument. The virtual transport mirrors the table above for
+commands that bypass these checks.
 
 `language` follows the guide's asymmetric format: assign a setting code (`EN`,
 `CH`, `JAP`, `KOR`, `GER`, `POR`, `POL`, `CHT` or `RUS`); reading returns the

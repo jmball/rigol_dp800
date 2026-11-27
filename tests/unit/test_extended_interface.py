@@ -722,15 +722,21 @@ def test_step_default_query(connected, quantity, code):
     assert getattr(driver, f"get_{quantity}_step")(2, default=True) == 0.01
 
 
-@pytest.mark.parametrize("setting", ["current", "voltage", "ocp", "ovp"])
-def test_preset_bound_query(connected, setting):
+@pytest.mark.parametrize("setting,code", [("current", "CURR"), ("voltage", "VOLT")])
+def test_preset_bound_query(connected, setting, code):
     driver, resource = connected
-    code = {"current": "CURR", "voltage": "VOLT"}.get(setting, setting.upper())
-    raw = "ON,1.5" if setting in ("ocp", "ovp") else "1.5"
-    resource.responses[f":PRES:USER2:SET:{code}? MAX"] = raw
-    assert getattr(driver, f"get_preset_{setting}")(2, limit="MAX") == (
-        (True, 1.5) if "," in raw else 1.5
-    )
+    resource.responses[f":PRES:USER2:SET:{code}? MAX"] = "1.5"
+    assert getattr(driver, f"get_preset_{setting}")(2, limit="MAX") == 1.5
+
+
+@pytest.mark.parametrize("protection", ["ocp", "ovp"])
+def test_preset_protection_limits(connected, protection):
+    # DP832 bound replies carry the threshold alone, without the state field.
+    driver, resource = connected
+    command = f":PRES:USER2:SET:{protection.upper()}?"
+    resource.responses.update({command + " MIN": "0.01", command + " MAX": "5.50"})
+    assert getattr(driver, f"get_preset_{protection}_limits")(2) == (0.01, 5.5)
+    assert resource.commands[-2:] == [command + " MIN", command + " MAX"]
 
 
 @pytest.mark.parametrize("raw", ["#", "#0", "#xabc", "#912", "#12x", "#12abc"])

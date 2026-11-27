@@ -569,7 +569,7 @@ def test_preset_bounds_and_partial_protection_update(supply):
     supply.set_preset_ocp(1, True, 0.5)
     supply.set_preset_ocp(1, False)
     assert supply.get_preset_ocp(1) == (False, 0.5)
-    assert supply.get_preset_ocp(1, limit="MAX") == pytest.approx((False, 3.3))
+    assert supply.get_preset_ocp_limits(1) == pytest.approx((0.001, 3.3))
 
 
 def test_recorder_guards_and_external_analysis(supply):
@@ -654,10 +654,11 @@ def test_language_codes_read_back_as_guide_names(supply):
 def test_display_levels_follow_guide_range(supply, name):
     assert supply.get_limit(name, "MIN") == 1.0
     assert supply.get_limit(name, "MAX") == 100.0
-    # Out-of-range levels clamp to the range without queuing an error.
-    for value, expected in ((0, 1), (101, 100), (42, 42)):
-        setattr(supply, name, value)
-        assert getattr(supply, name) == expected
+    setattr(supply, name, 42)
+    for value in (0, 101):
+        with pytest.raises(ValueError, match="settable range"):
+            setattr(supply, name, value)
+    assert getattr(supply, name) == 42
     assert supply.get_errors() == []
 
 
@@ -692,3 +693,17 @@ def test_ovp_bounds_follow_guide_table(model, channel, bounds):
             supply.get_ovp_value(channel, limit=limit) for limit in ("MIN", "MAX")
         )
         assert limits == pytest.approx(bounds)
+
+
+def test_steps_past_a_bound_are_rejected(supply):
+    supply.set_voltage_step(0.2, 1)
+    supply.set_voltage(31.9, 1)
+    with pytest.raises(ValueError, match="UP from 31.9 by 0.2"):
+        supply.set_voltage("UP", 1)
+    supply.set_voltage(31.8, 1)
+    supply.set_voltage("UP", 1)  # Exactly reaches the 32 V bound.
+    assert supply.get_voltage(1) == pytest.approx(32.0)
+    supply.set_voltage(0.1, 1)
+    with pytest.raises(ValueError, match="DOWN"):
+        supply.set_voltage("DOWN", 1)
+    assert supply.get_voltage(1) == pytest.approx(0.1)

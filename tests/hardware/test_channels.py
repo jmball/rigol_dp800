@@ -49,6 +49,28 @@ def test_out_of_range_setpoints_are_rejected_locally(hardware, channel):
     assert hardware.get_errors() == []
 
 
+def test_step_past_a_bound_is_rejected_locally(hardware, channel):
+    # The instrument would silently ignore an UP/DOWN step that crosses a bound.
+    number = channel.channel
+    step = hardware.get_voltage_step(number)
+    before = channel.voltage
+    minimum, maximum = channel.voltage_limits
+    hardware.set_voltage_step(0.1, number)
+    try:
+        if before - 0.1 < minimum:
+            direction = "DOWN"
+        elif before + 0.1 > maximum:
+            direction = "UP"
+        else:
+            pytest.skip("setpoint is not within one step of a bound")
+        with pytest.raises(ValueError, match=f"Voltage {direction} from"):
+            channel.voltage = direction
+        assert channel.voltage == before
+    finally:
+        hardware.set_voltage_step(step, number)
+    assert hardware.get_errors() == []
+
+
 def select_channel(supply, config, number):
     if config.supports("multi_channel"):
         supply.selected_channel = number
