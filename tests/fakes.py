@@ -30,6 +30,9 @@ class FakeResource(MessageBasedResource):
         self.errors_after_write = {}
         self.errors_after_query = {}
         self.responses = {"*IDN?": "RIGOL,DP832,serial,version"}
+        # Setters check numeric values against MIN/MAX bound queries; bounds
+        # that a test does not set explicitly default to this wide range.
+        self.default_bounds = {"MIN": "0.000", "MAX": "1000.000"}
         self.write_errors = {}
         self.query_error = None
         self.close_error = None
@@ -60,6 +63,10 @@ class FakeResource(MessageBasedResource):
                 raise self.diagnostic_error
             return self.queued_errors.pop(0) if self.queued_errors else '0,"No error"'
         self.queued_errors.extend(self.errors_after_query.get(message, []))
+        if message not in self.responses:
+            bound = message.rpartition(",")[2].rpartition(" ")[2]
+            if "?" in message and bound in self.default_bounds:
+                return self.default_bounds[bound]
         return self.responses[message]
 
     def close(self):

@@ -10,7 +10,7 @@ import csv
 import logging
 import re
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType, TracebackType
 from typing import Any, Final, Literal
 
@@ -475,6 +475,51 @@ class DP800:
         second = _number(self._query(f":SOUR{channel}:{quantity}? MAX"))
         return min(first, second), max(first, second)
 
+    def _check_in_range(
+        self, name: str, value: float | str | None, bound_query: Callable[[str], str]
+    ) -> None:
+        """Reject a numeric setting outside the bounds the instrument reports.
+
+        The programming guide classes "data overrange" as an execution error,
+        but a DP832 with firmware 00.01.16 accepts out-of-range settings without
+        queuing an error or setting the standard event register's execution
+        error bit. Voltage and current setpoints keep their previous value and
+        protection thresholds are clamped, so the caller would otherwise get no
+        indication that the request did not take effect. No later firmware is
+        known to change this.
+
+        Bounds differ by model, channel, output range (single-channel models),
+        installed options (high resolution) and, for presets, the selected
+        channel. Rather than tabulating or caching them, every check asks the
+        instrument for its current MIN and MAX bounds, at the cost of two extra
+        queries per setting. Symbolic values (MIN, MAX, UP, DOWN, DEF) are
+        resolved by the instrument and are not checked.
+
+        Parameters
+        ----------
+        name : str
+            Setting name used in the error message.
+        value : float, str or None
+            Requested value; symbolic strings and None (unchanged) are not checked.
+        bound_query : Callable[[str], str]
+            Builds the bound query for "MIN" or "MAX", addressed exactly as the
+            setting is.
+        """
+        if value is None or isinstance(value, str):
+            return
+        # The last field is the bound; preset protection replies may also
+        # carry a state field.
+        bounds = [
+            _number(_fields(self._query(bound_query(limit)))[-1])
+            for limit in ("MIN", "MAX")
+        ]
+        low, high = min(bounds), max(bounds)
+        if not low <= value <= high:  # NaN is never in range.
+            raise ValueError(
+                f"{name} {value} is outside the instrument's settable range "
+                f"{low:g} to {high:g}."
+            )
+
     # --- VISA I/O ---
 
     def _write(self, command: str) -> int:
@@ -744,6 +789,11 @@ class DP800:
     ) -> None:
         """Select a channel and set its current and/or voltage.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         channel : int, optional
@@ -761,6 +811,15 @@ class DP800:
             raise ValueError("A voltage is required when setting current with APPLy.")
         if channel is None and voltage is None:
             raise ValueError("Specify a channel or voltage.")
+        for name, header, value in (
+            ("Voltage", ":VOLT", voltage),
+            ("Current", ":CURR", current),
+        ):
+            self._check_in_range(
+                name,
+                value,
+                lambda limit, header=header: _source(header, channel) + "? " + limit,
+            )
         values = [f"CH{channel}"] if channel is not None else []
         if voltage is not None:
             values.append(str(voltage))
@@ -2013,6 +2072,11 @@ class DP800:
     ) -> None:
         """Set the overcurrent protection value for a channel.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         The instrument provides two commands to set this function. This method uses
         the `output` command rather than the `source` command.
 
@@ -2024,6 +2088,15 @@ class DP800:
             Channel to select. If omitted, currently selected channel is used.
         """
         self._validate_channel(channel)
+        self._check_in_range(
+            "OCP value",
+            value,
+            lambda limit: (
+                ":OUTP:OCP:VAL? "
+                + (f"CH{channel}," if channel is not None else "")
+                + limit
+            ),
+        )
         cmd = ":OUTP:OCP:VAL "
         if channel is not None:
             cmd += f"CH{channel},"
@@ -2158,6 +2231,11 @@ class DP800:
     ) -> None:
         """Set the overvoltage protection value for a channel.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         The instrument provides two commands to set this function. This method uses
         the `output` command rather than the `source` command.
 
@@ -2169,6 +2247,15 @@ class DP800:
             Channel to select. If omitted, currently selected channel is used.
         """
         self._validate_channel(channel)
+        self._check_in_range(
+            "OVP value",
+            value,
+            lambda limit: (
+                ":OUTP:OVP:VAL? "
+                + (f"CH{channel}," if channel is not None else "")
+                + limit
+            ),
+        )
         cmd = ":OUTP:OVP:VAL "
         if channel is not None:
             cmd += f"CH{channel},"
@@ -2411,6 +2498,11 @@ class DP800:
     ) -> None:
         """Set a user preset voltage.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         preset : int
@@ -2419,6 +2511,9 @@ class DP800:
             Requested preset value.
         """
         command = f":PRES:USER{preset}:SET:VOLT"
+        self._check_in_range(
+            "Preset voltage", value, lambda limit: f"{command}? {limit}"
+        )
         self._write(command + " " + str(value))
 
     def get_preset_voltage(
@@ -2447,6 +2542,11 @@ class DP800:
     ) -> None:
         """Set a user preset current.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         preset : int
@@ -2455,6 +2555,9 @@ class DP800:
             Requested preset value.
         """
         command = f":PRES:USER{preset}:SET:CURR"
+        self._check_in_range(
+            "Preset current", value, lambda limit: f"{command}? {limit}"
+        )
         self._write(command + " " + str(value))
 
     def get_preset_current(
@@ -2544,6 +2647,11 @@ class DP800:
     ) -> None:
         """Set a user preset OCP enable state and optional threshold.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         preset : int
@@ -2553,6 +2661,11 @@ class DP800:
         value : float or {"MIN", "MAX"} or None, optional
             Threshold; omitted leaves its previous value.
         """
+        self._check_in_range(
+            "Preset OCP value",
+            value,
+            lambda limit: f":PRES:USER{preset}:SET:OCP? {limit}",
+        )
         command = f":PRES:USER{preset}:SET:OCP {'ON' if enabled else 'OFF'}"
         if value is not None:
             command += f",{value}"
@@ -2589,6 +2702,11 @@ class DP800:
     ) -> None:
         """Set a user preset OVP enable state and optional threshold.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         preset : int
@@ -2598,6 +2716,11 @@ class DP800:
         value : float or {"MIN", "MAX"} or None, optional
             Threshold; omitted leaves its previous value.
         """
+        self._check_in_range(
+            "Preset OVP value",
+            value,
+            lambda limit: f":PRES:USER{preset}:SET:OVP? {limit}",
+        )
         command = f":PRES:USER{preset}:SET:OVP {'ON' if enabled else 'OFF'}"
         if value is not None:
             command += f",{value}"
@@ -2718,6 +2841,11 @@ class DP800:
     ) -> None:
         """Set the current of specified channel.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         current : float; 'MAX', 'MIN'; 'UP', 'DOWN'
@@ -2727,6 +2855,9 @@ class DP800:
             Channel to select. If omitted, currently selected channel is used.
         """
         self._validate_channel(channel)
+        self._check_in_range(
+            "Current", current, lambda limit: _source(":CURR", channel) + "? " + limit
+        )
         cmd = f":CURR {current}"
         if channel is not None:
             cmd = f":SOUR{channel}" + cmd
@@ -2760,6 +2891,11 @@ class DP800:
     ) -> None:
         """Set the voltage of specified channel.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         voltage : float; 'MAX', 'MIN'; 'UP', 'DOWN'
@@ -2769,6 +2905,9 @@ class DP800:
             Channel to select. If omitted, currently selected channel is used.
         """
         self._validate_channel(channel)
+        self._check_in_range(
+            "Voltage", voltage, lambda limit: _source(":VOLT", channel) + "? " + limit
+        )
         cmd = f":VOLT {voltage}"
         if channel is not None:
             cmd = f":SOUR{channel}" + cmd
@@ -2903,6 +3042,11 @@ class DP800:
     ) -> None:
         """Set a triggered current or voltage level.
 
+        Numeric values are first checked against the MIN/MAX bounds the
+        instrument reports (two extra queries) and raise ValueError outside
+        them, since the instrument ignores or clamps them without an error;
+        see _check_in_range.
+
         Parameters
         ----------
         func : {"CURR", "VOLT"}
@@ -2916,6 +3060,11 @@ class DP800:
         if func not in ("CURR", "VOLT"):
             raise ValueError("func must be CURR or VOLT.")
         command = _source(f":{func}:TRIG", channel)
+        self._check_in_range(
+            "Triggered voltage" if func == "VOLT" else "Triggered current",
+            level,
+            lambda limit: f"{command}? {limit}",
+        )
         self._write(f"{command} {level}")
 
     def get_source_trigger(

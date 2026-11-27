@@ -259,7 +259,11 @@ class TestChannel:
         assert [
             command for command in self.resource.commands if command != "*IDN?"
         ] == [
+            ":SOUR2:VOLT? MIN",
+            ":SOUR2:VOLT? MAX",
             ":SOUR2:VOLT 5.0",
+            ":SOUR2:CURR? MIN",
+            ":SOUR2:CURR? MAX",
             ":SOUR2:CURR 0.5",
             ":OUTP  CH2,ON",
             ":SOUR2:VOLT?",

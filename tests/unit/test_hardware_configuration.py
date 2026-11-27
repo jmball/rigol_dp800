@@ -222,17 +222,19 @@ def test_harness_cleanup_only_addresses_physical_channels(
 
 
 def safe_state_commands(config):
-    # Each explicitly addressed channel operation first checks the model identity.
-    return [
-        command
-        for number in config.physical_channels
-        for operation in (
-            f":OUTP  CH{number},OFF",
-            f":SOUR{number}:VOLT 0",
-            f":SOUR{number}:CURR 0",
-        )
-        for command in ("*IDN?", operation)
-    ]
+    # Each explicitly addressed channel operation first checks the model identity;
+    # setpoints are also checked against the instrument's reported bounds.
+    commands = []
+    for number in config.physical_channels:
+        commands += ["*IDN?", f":OUTP  CH{number},OFF"]
+        for quantity in ("VOLT", "CURR"):
+            commands += [
+                "*IDN?",
+                f":SOUR{number}:{quantity}? MIN",
+                f":SOUR{number}:{quantity}? MAX",
+                f":SOUR{number}:{quantity} 0",
+            ]
+    return commands
 
 
 def test_harness_reconnects_to_restore_safe_state(fake_visa, monkeypatch):

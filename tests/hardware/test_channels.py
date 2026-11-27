@@ -33,6 +33,22 @@ def test_channel_limits(channel):
         assert minimum <= setpoint <= maximum
 
 
+def test_out_of_range_setpoints_are_rejected_locally(hardware, channel):
+    # The instrument would silently ignore these; the driver checks the bounds
+    # it reports and sends nothing, so the setpoints are unchanged.
+    for name, limits in (
+        ("voltage", channel.voltage_limits),
+        ("current", channel.current_limits),
+    ):
+        before = getattr(channel, name)
+        minimum, maximum = limits
+        beyond = maximum + 1 if maximum > 0 else minimum - 1
+        with pytest.raises(ValueError, match="settable range"):
+            setattr(channel, name, beyond)
+        assert getattr(channel, name) == before
+    assert hardware.get_errors() == []
+
+
 def select_channel(supply, config, number):
     if config.supports("multi_channel"):
         supply.selected_channel = number

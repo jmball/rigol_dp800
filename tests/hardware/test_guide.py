@@ -363,7 +363,11 @@ def test_named_setup(hardware, bench_config):
     if bench_config.save_slot is None:
         pytest.skip("named state storage requires --hardware-save-slot")
     hardware.save_named_setup(bench_config.save_slot, "DP8TEST")
-    assert hardware.memory_file_exists("RSF", bench_config.save_slot)
+    try:
+        assert hardware.memory_file_exists("RSF", bench_config.save_slot)
+    finally:
+        hardware.delete_memory_file("RSF", bench_config.save_slot)
+    assert not hardware.memory_file_exists("RSF", bench_config.save_slot)
 
 
 def test_external_disks_and_directories(hardware, pytestconfig):

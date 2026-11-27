@@ -85,6 +85,8 @@ def test_save_and_recall(hardware, bench_config):
         assert channel.output_enabled is False
     finally:
         channel.voltage, channel.current = voltage, current
+        if hardware.memory_file_exists("RSF", bench_config.save_slot):
+            hardware.delete_memory_file("RSF", bench_config.save_slot)
 
 
 def test_install_options(hardware, bench_config):

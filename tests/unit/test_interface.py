@@ -295,3 +295,74 @@ def test_apply_function_response(connected, func):
     resource.responses[f":APPL?,{func}"] = "1.2"
     with pytest.raises(ValueError, match="Specify a channel"):
         driver.get_apply(function=func)
+
+
+# Setters check numeric values against bounds reported by the instrument, which
+# accepts out-of-range settings silently (DP832 firmware 00.01.16).
+RANGE_CHECKED = [
+    (lambda d: d.set_voltage(5.4, 3), ":SOUR3:VOLT? {}", ("0.00", "5.30")),
+    (lambda d: d.set_current(3.3, None), ":CURR? {}", ("0.000", "3.200")),
+    (lambda d: d.set_ovp_value(5.6, 3), ":OUTP:OVP:VAL? CH3,{}", ("0.01", "5.50")),
+    (lambda d: d.set_ocp_value(0.0, None), ":OUTP:OCP:VAL? {}", ("0.001", "3.300")),
+    (
+        lambda d: d.set_source_trigger("VOLT", 32.5, 1),
+        ":SOUR1:VOLT:TRIG? {}",
+        ("0.00V", "32.00V"),
+    ),
+    (
+        lambda d: d.set_preset_ovp(4, True, 5.6),
+        ":PRES:USER4:SET:OVP? {}",
+        ("0.01", "5.50"),
+    ),
+    (lambda d: d.set_apply(3, 5.4), ":SOUR3:VOLT? {}", ("0.00", "5.30")),
+    (lambda d: d.set_voltage(float("nan"), 3), ":SOUR3:VOLT? {}", ("0.00", "5.30")),
+]
+
+
+@pytest.mark.parametrize("operation,query,bounds", RANGE_CHECKED)
+def test_out_of_range_settings_are_rejected_before_writing(
+    connected, operation, query, bounds
+):
+    driver, resource = connected
+    for limit, bound in zip(("MIN", "MAX"), bounds):
+        resource.responses[query.format(limit)] = bound
+    with pytest.raises(ValueError, match="outside the instrument's settable range"):
+        operation(driver)
+    assert resource.commands[-2:] == [query.format("MIN"), query.format("MAX")]
+
+
+def test_settings_at_reported_bounds_are_sent(connected):
+    driver, resource = connected
+    # DP831 CH3 is negative; bounds are ordered whichever way they are reported.
+    resource.responses["*IDN?"] = "RIGOL,DP831,serial,version"
+    resource.responses[":SOUR3:VOLT? MIN"] = "-32.00"
+    resource.responses[":SOUR3:VOLT? MAX"] = "0.00"
+    for value in (-32.0, 0.0):
+        driver.set_voltage(value, 3)
+        assert resource.commands[-1] == f":SOUR3:VOLT {value}"
+
+
+def test_preset_protection_bounds_ignore_the_state_field(connected):
+    driver, resource = connected
+    resource.responses[":PRES:USER4:SET:OCP? MIN"] = "OFF,0.001"
+    resource.responses[":PRES:USER4:SET:OCP? MAX"] = "OFF,3.300"
+    driver.set_preset_ocp(4, True, 3.3)
+    assert resource.commands[-1] == ":PRES:USER4:SET:OCP ON,3.3"
+
+
+@pytest.mark.parametrize(
+    "operation,command",
+    [
+        (lambda d: d.set_voltage("MAX", 1), ":SOUR1:VOLT MAX"),
+        (lambda d: d.set_current("UP"), ":CURR UP"),
+        (lambda d: d.set_preset_ovp(4, False), ":PRES:USER4:SET:OVP OFF"),
+        (lambda d: d.set_apply(2), ":APPL CH2"),
+    ],
+)
+def test_symbolic_and_omitted_values_are_left_to_the_instrument(
+    connected, operation, command
+):
+    driver, resource = connected
+    resource.commands.clear()
+    operation(driver)
+    assert [item for item in resource.commands if item != "*IDN?"] == [command]

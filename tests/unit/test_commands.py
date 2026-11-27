@@ -79,9 +79,13 @@ class TestCommands:
         self.driver.selected_channel = 2
         self.driver.set_voltage(5.0)
         self.driver.set_voltage(3.0, channel=1)
-        assert [item for item in self.resource.commands if item != "*IDN?"][-3:] == [
+        assert [item for item in self.resource.commands if item != "*IDN?"][-7:] == [
             ":INST CH2",
+            ":VOLT? MIN",
+            ":VOLT? MAX",
             ":VOLT 5.0",
+            ":SOUR1:VOLT? MIN",
+            ":SOUR1:VOLT? MAX",
             ":SOUR1:VOLT 3.0",
         ]
 

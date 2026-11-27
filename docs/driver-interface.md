@@ -158,10 +158,18 @@ The guide lists "data overrange" under the standard event register's execution
 error bit, but the same DP832 neither queued an error nor set that bit for
 out-of-range settings: voltage and current setpoints above the channel rating
 were ignored (the previous value remained) and OVP values were clamped to the
-maximum. Unknown commands are still reported (for example -113). Read back a
-setting, or compare it with `get_limit()`, when the request may be out of range.
-The virtual driver still rejects out-of-range voltage and current setpoints
-with an instrument error.
+maximum. Unknown commands are still reported (for example -113). No later DP832
+firmware is known to change this.
+
+The drivers therefore check numeric voltage, current, OVP/OCP, triggered-level,
+APPLy and preset voltage/current/OVP/OCP values against the MIN/MAX bounds the
+instrument reports for the addressed setting, and raise `ValueError` without
+sending the setting when it is outside them. Bounds are queried for every call
+(two extra queries) rather than tabulated or cached, because they depend on the
+model, channel, output range, installed options and, for presets, the selected
+channel. Symbolic values (`MIN`, `MAX`, `UP`, `DOWN`, `DEF`) are left to the
+instrument, so stepping beyond a limit with `UP`/`DOWN` is not detected. Display
+levels are not checked; out-of-range levels clamp to 1–100.
 
 `language` follows the guide's asymmetric format: assign a setting code (`EN`,
 `CH`, `JAP`, `KOR`, `GER`, `POR`, `POL`, `CHT` or `RUS`); reading returns the

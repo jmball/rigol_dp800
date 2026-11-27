@@ -464,6 +464,16 @@ class _VirtualResource(MessageBasedResource):
             return current_limit if upper else 0.0
         if header in _DISPLAY_LEVELS:
             return 100.0 if upper else 1.0
+        if "OVP" in header:
+            # Guide table 2-2: 10 mV (1 mV on A models) to 110% of the rating,
+            # negative for DP831 CH3.
+            low, high = (
+                (0.001 if self.model.endswith("A") else 0.01),
+                abs(voltage) * 1.1,
+            )
+            return (high if upper else low) * (-1 if voltage < 0 else 1)
+        if "OCP" in header:
+            return current * 1.1 if upper else 0.001
         if not upper:
             return (
                 voltage

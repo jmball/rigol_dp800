@@ -659,3 +659,36 @@ def test_display_levels_follow_guide_range(supply, name):
         setattr(supply, name, value)
         assert getattr(supply, name) == expected
     assert supply.get_errors() == []
+
+
+@pytest.mark.parametrize(
+    "model,channel,inside,outside",
+    [("DP832", 3, 5.3, 5.31), ("DP831", 3, -32.0, 0.5), ("DP811", 1, 21.0, 21.5)],
+)
+def test_voltage_setpoints_are_checked_against_reported_bounds(
+    model, channel, inside, outside
+):
+    with DP800(model=model) as supply:
+        supply.connect("virtual")
+        supply.set_voltage(inside, channel)
+        with pytest.raises(ValueError, match="settable range"):
+            supply.set_voltage(outside, channel)
+        assert supply.get_voltage(channel) == inside
+        assert supply.get_errors() == []
+
+
+@pytest.mark.parametrize(
+    "model,channel,bounds",
+    [
+        ("DP832", 3, (0.01, 5.5)),
+        ("DP832A", 1, (0.001, 33.0)),
+        ("DP831", 3, (-33.0, -0.01)),
+    ],
+)
+def test_ovp_bounds_follow_guide_table(model, channel, bounds):
+    with DP800(model=model) as supply:
+        supply.connect("virtual")
+        limits = sorted(
+            supply.get_ovp_value(channel, limit=limit) for limit in ("MIN", "MAX")
+        )
+        assert limits == pytest.approx(bounds)
